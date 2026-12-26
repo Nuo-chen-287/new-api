@@ -136,6 +136,7 @@ type RelayInfo struct {
 	OutputAudioFormat  string
 	RealtimeTools      []dto.RealTimeTool
 	IsFirstRequest     bool
+	SeedAudio          bool
 	AudioUsage         bool
 	ReasoningEffort    string
 	// ReasoningConversion is the suffix-derived reasoning intent attached
@@ -767,6 +768,9 @@ func GenRelayInfo(c *gin.Context, relayFormat types.RelayFormat, request dto.Req
 	switch relayFormat {
 	case types.RelayFormatOpenAI:
 		info = GenRelayInfoOpenAI(c, request)
+	case types.RelayFormatSeedAudio:
+		info = genBaseRelayInfo(c, request)
+		info.RelayFormat = relayFormat
 	case types.RelayFormatOpenAIAudio:
 		info = GenRelayInfoOpenAIAudio(c, request)
 	case types.RelayFormatOpenAIImage:

@@ -6772,6 +6772,7 @@
     "This action cannot be undone.": "Это действие невозможно отменить.",
     "This action cannot be undone. This will permanently delete your account and remove all your data from our servers.": "Это действие невозможно отменить. Это безвозвратно удалит вашу учетную запись и все ваши данные с наших серверов.",
     "This action will permanently remove 2FA protection from your account.": "Это действие безвозвратно удалит защиту 2FA из вашей учетной записи.",
+    "This alias maps to both Seed Audio and traditional speech. Use separate aliases for each billing method.": "Этот псевдоним указывает и на Seed Audio, и на обычный синтез речи. Задайте отдельный псевдоним для каждого способа тарификации.",
     "This announcement will be removed from the list.": "Это объявление будет удалено из списка.",
     "This API is deprecated": "Этот API устарел",
     "This API key has no quota limit. Requests still require available wallet or subscription quota.": "У этого API-ключа нет лимита. Для запросов по-прежнему нужен доступный баланс кошелька или квота подписки.",

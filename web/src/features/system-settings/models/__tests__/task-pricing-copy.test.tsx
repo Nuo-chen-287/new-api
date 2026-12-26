@@ -351,3 +351,40 @@ it.each(['image', 'video'] as const)(
     }
   }
 )
+
+it('edits Seed Audio prices by minute and previews decimal seconds', async () => {
+  const user = userEvent.setup()
+  const changed = vi.fn()
+  render(
+    <TaskUsagePricingEditor
+      billingExpr='tier("base", u("seconds") * 1 / 60)'
+      requestRuleExpr=''
+      usageSchema={{
+        audio_type: {
+          enum: ['generation', 'video_reference', 'dubbing', 'separation'],
+        },
+        seconds: {
+          type: 'number',
+          unit: 'second',
+          maxSeconds: 2160,
+          description: { en: 'Audio generation unit price' },
+        },
+      }}
+      onBillingExprChange={changed}
+      onRequestRuleExprChange={vi.fn()}
+    />
+  )
+  expect(within(screen.getByRole('table')).getByText('$/Minute')).toBeVisible()
+  const quantity = screen.getByRole('spinbutton', {
+    name: 'Usage · Audio generation unit price',
+  })
+  await user.clear(quantity)
+  await user.type(quantity, '25.08')
+  expect(screen.getByText(/25\.08s.*\$1\/Minute.*\$0\.418/)).toBeVisible()
+  const rate = screen.getByRole('textbox', {
+    name: /Audio generation unit price: audio_type: separation/i,
+  })
+  await user.clear(rate)
+  await user.type(rate, '0.35')
+  expect(changed).toHaveBeenLastCalledWith(expect.stringContaining('0.35 / 60'))
+})

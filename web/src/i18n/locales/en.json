@@ -6772,6 +6772,7 @@
     "This action cannot be undone.": "This action cannot be undone.",
     "This action cannot be undone. This will permanently delete your account and remove all your data from our servers.": "This action cannot be undone. This will permanently delete your account and remove all your data from our servers.",
     "This action will permanently remove 2FA protection from your account.": "This action will permanently remove 2FA protection from your account.",
+    "This alias maps to both Seed Audio and traditional speech. Use separate aliases for each billing method.": "This alias maps to both Seed Audio and traditional speech. Use separate aliases for each billing method.",
     "This announcement will be removed from the list.": "This announcement will be removed from the list.",
     "This API is deprecated": "This API is deprecated",
     "This API key has no quota limit. Requests still require available wallet or subscription quota.": "This API key has no quota limit. Requests still require available wallet or subscription quota.",

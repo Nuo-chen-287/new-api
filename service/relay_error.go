@@ -83,7 +83,11 @@ func RecordRelayErrorLog(c *gin.Context, channelId int, err *types.NewAPIError, 
 	// A stream the upstream ended without output leaves no consume log once
 	// it is refunded, so it is logged even with error logs off.
 	emptyFailure := relayInfo != nil && relayInfo.StreamStatus.EndedWithoutEvent()
-	if (!constant.ErrorLogEnabled && !emptyFailure) || !types.IsRecordErrorLog(err) {
+	// Seed Audio can return a paid result with no trustworthy duration.
+	// Keep an audit trail even when the reservation is fully released.
+	seedAnomaly := relayInfo != nil && relayInfo.SeedAudio &&
+		(relayInfo.QuotaClamp != nil || err.GetErrorCode() == types.ErrorCodeBadResponse && types.IsSkipRetryError(err))
+	if (!constant.ErrorLogEnabled && !emptyFailure && !seedAnomaly) || !types.IsRecordErrorLog(err) {
 		return
 	}
 	userId := c.GetInt("id")
@@ -100,6 +104,9 @@ func RecordRelayErrorLog(c *gin.Context, channelId int, err *types.NewAPIError, 
 	other.SetPublic("status_code", err.StatusCode)
 	if emptyFailure {
 		other.SetPublic("empty_failure", true)
+	}
+	if seedAnomaly {
+		attachQuotaSaturation(c, relayInfo, other)
 	}
 	AppendRelayLogAdminInfo(c, relayInfo, other)
 	appendRequestPluginRecord(relayInfo, other)

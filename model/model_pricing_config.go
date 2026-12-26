@@ -34,11 +34,12 @@ type ModelPricingChange struct {
 
 type ModelPricingEntry struct {
 	ModelPricingDescription
-	PluginVariants []ModelPricingPluginVariant          `json:"plugin_variants,omitempty"`
-	ModelName      string                               `json:"model_name"`
-	Version        string                               `json:"version"`
-	Configured     PricingValues                        `json:"configured"`
-	UsageSchema    map[string]jsplugin.UsageFieldSchema `json:"usage_schema,omitempty"`
+	AudioPricingConflict bool                                 `json:"audio_pricing_conflict,omitempty"`
+	PluginVariants       []ModelPricingPluginVariant          `json:"plugin_variants,omitempty"`
+	ModelName            string                               `json:"model_name"`
+	Version              string                               `json:"version"`
+	Configured           PricingValues                        `json:"configured"`
+	UsageSchema          map[string]jsplugin.UsageFieldSchema `json:"usage_schema,omitempty"`
 }
 
 type ModelPricingPluginVariant struct {
@@ -232,7 +233,7 @@ func PreviewModelPricing(name string, draft PricingValues) (PricingValues, error
 	if err != nil {
 		return nil, err
 	}
-	if err := validateModelPricing(name, draft, modelPricingValues(values, name)); err != nil {
+	if err := validateModelPricing(name, draft, modelPricingValues(values, name), loadFreshTaskAliasView(jsplugin.DefaultRegistry.Generation())); err != nil {
 		return nil, err
 	}
 	replaceModelPricing(values, name, draft)
@@ -245,6 +246,8 @@ func GetModelPricingSnapshot(names []string) (*ModelPricingSnapshot, error) {
 		return nil, err
 	}
 	builtins := billing_setting.GetBuiltinBillingExprCopy()
+	generation := jsplugin.DefaultRegistry.Generation()
+	aliases := loadFreshTaskAliasView(generation)
 	if len(names) == 0 {
 		nameSet := make(map[string]bool)
 		for key, entries := range values {
@@ -262,7 +265,7 @@ func GetModelPricingSnapshot(names []string) (*ModelPricingSnapshot, error) {
 		// A built-in price is listed once it is saved or an enabled channel
 		// serves its model; unused built-ins stay out of the full snapshot.
 		for _, name := range GetEnabledModels() {
-			if _, builtin := builtins[name]; builtin {
+			if _, builtin := builtins[name]; builtin || aliases.seedAudioMapping(name).seed {
 				nameSet[name] = true
 			}
 		}
@@ -273,14 +276,23 @@ func GetModelPricingSnapshot(names []string) (*ModelPricingSnapshot, error) {
 	}
 	sort.Strings(names)
 	result := &ModelPricingSnapshot{Entries: make([]ModelPricingEntry, 0, len(names)), Options: make(map[string]string), EmptyVersion: ModelPricingVersion(PricingValues{})}
-	generation := jsplugin.DefaultRegistry.Generation()
 	for _, name := range names {
 		configured := modelPricingValues(values, name)
 		entry := ModelPricingEntry{ModelName: name, Version: ModelPricingVersion(configured), Configured: configured,
 			ModelPricingDescription: ModelPricingDescription{Effective: effectiveModelPricing(values, name)}}
 		entry.CacheWriteMode = ResolveCacheWriteMode(name, configured)
 		entry.BillingDetails = ResolveLegacyBillingDetails(name, entry.Effective, configured)
-		if plugin, ok := generation.GetByModel(name); ok {
+		if mapping := aliases.seedAudioMapping(name); mapping.seed {
+			entry.UsageSchema = billing_setting.SeedAudioSchema()
+			entry.AudioPricingConflict = mapping.other
+			// Keep legacy overrides in Configured, but only a duration expression
+			// can be effective for this model.
+			expression, _ := configured["billing_setting.billing_expr"].(string)
+			entry.Effective = PricingValues{"billing_setting.billing_mode": billing_setting.BillingModeTieredExpr}
+			if !mapping.other && configured["billing_setting.billing_mode"] == billing_setting.BillingModeTieredExpr && billing_setting.ValidateSeedAudioPrice(expression) == nil {
+				entry.Effective["billing_setting.billing_expr"] = expression
+			}
+		} else if plugin, ok := generation.GetByModel(name); ok {
 			entry.UsageSchema, _ = plugin.Meta.UsageForModel(name)
 		} else if target, ok := ResolveTaskModelAlias(generation, name); ok {
 			if plugin, ok := generation.Get(target.PluginKey); ok {
@@ -494,16 +506,24 @@ func ValidateModelPricing(name string, values PricingValues) error {
 	if expression, ok := billing_setting.GetBillingExpr(name); ok {
 		previous["billing_setting.billing_expr"] = expression
 	}
-	return validateModelPricing(name, values, previous)
+	return validateModelPricing(name, values, previous, loadFreshTaskAliasView(jsplugin.DefaultRegistry.Generation()))
 }
 
 // Writes pass the locked database snapshot here, so allowing an unchanged stale
 // override cannot bypass validation through an out-of-date process-local cache.
-func validateModelPricing(name string, values, previous PricingValues) error {
+func validateModelPricing(name string, values, previous PricingValues, aliases *taskAliasView) error {
 	if strings.TrimSpace(name) == "" {
 		return errors.New("model name is required")
 	}
 	generation := jsplugin.DefaultRegistry.Generation()
+	mapping := aliases.seedAudioMapping(name)
+	if mapping.seed && values["billing_setting.billing_mode"] != billing_setting.BillingModeTieredExpr {
+		for _, key := range []string{"ModelPrice", "ModelRatio", "billing_setting.billing_mode"} {
+			if value, exists := values[key]; exists && value != previous[key] {
+				return fmt.Errorf("model %s: Seed Audio requires a duration price", name)
+			}
+		}
+	}
 	previousVariants, _ := previous[billing_setting.PluginBillingExprOption].(map[string]any)
 	variants := map[string]any{}
 	if value, exists := values[billing_setting.PluginBillingExprOption]; exists {
@@ -566,7 +586,16 @@ func validateModelPricing(name string, values, previous PricingValues) error {
 				return fmt.Errorf("model %s: an expression cannot read both u() usage facts and chat request quantities such as token counts or image_count", name)
 			}
 			var err error
-			if plugins := generation.PluginsByModel(name); len(plugins) > 0 {
+			if mapping.seed {
+				switch {
+				case mapping.other:
+					err = errors.New("Seed Audio and traditional speech pricing conflict")
+				case billing_setting.ValidateSeedAudioPrice(expression) != nil:
+					err = errors.New("invalid Seed Audio duration price")
+				default:
+					err = billing_setting.SmokeTestTaskExpr(expression, billing_setting.SeedAudioSchema())
+				}
+			} else if plugins := generation.PluginsByModel(name); len(plugins) > 0 {
 				// A chat price is tested as one; the plugins it cannot price
 				// show as unconfigured and reject tasks until they get a price.
 				chatPrice := false
@@ -588,7 +617,7 @@ func validateModelPricing(name string, values, previous PricingValues) error {
 				if chatPrice && !unchanged {
 					err = billing_setting.SmokeTestExpr(expression)
 				}
-			} else if target, resolved := ResolveTaskModelAlias(generation, name); resolved {
+			} else if target, resolved := aliases.byFold[jsplugin.ASCIIFold(name)]; resolved {
 				plugin, ok := generation.Get(target.PluginKey)
 				switch {
 				case !ok:
@@ -641,6 +670,8 @@ func UpdateModelPricing(changes []ModelPricingChange) error {
 			return ErrModelPricingConflict
 		}
 	}
+	// Resolve mappings before the pricing transaction takes SQLite's single connection.
+	aliases := loadFreshTaskAliasView(jsplugin.DefaultRegistry.Generation())
 	return mutateModelPricingOptions(func(_ *gorm.DB, values map[string]map[string]any) error {
 		defaults := defaultPricingMaps()
 		for _, change := range changes {
@@ -652,7 +683,7 @@ func UpdateModelPricing(changes []ModelPricingChange) error {
 			if change.Reset {
 				pricing = modelPricingValues(defaults, change.ModelName)
 			}
-			if err := validateModelPricing(change.ModelName, pricing, previous); err != nil {
+			if err := validateModelPricing(change.ModelName, pricing, previous, aliases); err != nil {
 				return err
 			}
 			replaceModelPricing(values, change.ModelName, pricing)
@@ -664,6 +695,7 @@ func UpdateModelPricing(changes []ModelPricingChange) error {
 // UpdateModelPricingOptions keeps legacy single-option callers on the same
 // locking, validation and transaction path as the model-level API.
 func UpdateModelPricingOptions(updates map[string]string) error {
+	aliases := loadFreshTaskAliasView(jsplugin.DefaultRegistry.Generation())
 	return mutateModelPricingOptions(func(_ *gorm.DB, values map[string]map[string]any) error {
 		previous := maps.Clone(values)
 		names := make(map[string]bool)
@@ -693,7 +725,7 @@ func UpdateModelPricingOptions(updates map[string]string) error {
 			values[key] = entries
 		}
 		for name := range names {
-			if err := validateModelPricing(name, modelPricingValues(values, name), modelPricingValues(previous, name)); err != nil {
+			if err := validateModelPricing(name, modelPricingValues(values, name), modelPricingValues(previous, name), aliases); err != nil {
 				return err
 			}
 		}

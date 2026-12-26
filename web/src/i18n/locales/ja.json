@@ -6772,6 +6772,7 @@
     "This action cannot be undone.": "この操作は元に戻せません。",
     "This action cannot be undone. This will permanently delete your account and remove all your data from our servers.": "この操作は元に戻せません。これにより、あなたのアカウントは完全に削除され、すべてのデータがサーバーから削除されます。",
     "This action will permanently remove 2FA protection from your account.": "この操作により、アカウントから2FA保護が完全に削除されます。",
+    "This alias maps to both Seed Audio and traditional speech. Use separate aliases for each billing method.": "この別名は Seed Audio と従来の音声合成の両方を指しています。課金方式ごとに別名を設定してください。",
     "This announcement will be removed from the list.": "このお知らせはリストから削除されます。",
     "This API is deprecated": "この API は廃止されました",
     "This API key has no quota limit. Requests still require available wallet or subscription quota.": "このAPIキーに上限はありませんが、リクエストにはウォレット残高またはサブスクリプションの利用枠が必要です。",

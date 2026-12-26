@@ -25,8 +25,24 @@ type AudioRequest struct {
 	XVectorOnlyMode         json.RawMessage `json:"x_vector_only_mode,omitempty"`
 	MaxNewTokens            json.RawMessage `json:"max_new_tokens,omitempty"`
 	InitialCodecChunkFrames json.RawMessage `json:"initial_codec_chunk_frames,omitempty"`
-	// TODO：ensure that the logic remains correct after the stream is started.
-	//Stream                  json.RawMessage `json:"stream,omitempty"`
+}
+
+// SeedSpeechRequest extends AudioRequest only after the selected channel's
+// mapping identifies Seed Audio. Legacy TTS keeps its own request contract.
+type SeedSpeechRequest struct {
+	AudioRequest
+	SeedAudioConfig
+	Watermark     *bool           `json:"watermark,omitempty"`
+	AudioURLs     []string        `json:"audio_urls,omitempty"`
+	ImageURL      string          `json:"image_url,omitempty"`
+	VideoURL      string          `json:"video_url,omitempty"`
+	Stream        *bool           `json:"stream,omitempty"`
+	Content       json.RawMessage `json:"content,omitempty"`
+	DubbingConfig json.RawMessage `json:"dubbing_config,omitempty"`
+	Include       json.RawMessage `json:"include,omitempty"`
+	Role          json.RawMessage `json:"role,omitempty"`
+	SeparateAudio json.RawMessage `json:"separate_audio,omitempty"`
+	DubbingVideo  json.RawMessage `json:"dubbing_video,omitempty"`
 }
 
 func (r *AudioRequest) GetTokenCountMeta() *types.TokenCountMeta {

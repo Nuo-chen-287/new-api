@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/logger"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relaykit/dto"
@@ -50,6 +51,15 @@ func GetAndValidateRequest(c *gin.Context, format types.RelayFormat) (request dt
 		request, err = GetAndValidateEmbeddingRequest(c, relayMode)
 	case types.RelayFormatRerank:
 		request, err = GetAndValidateRerankRequest(c)
+	case types.RelayFormatSeedAudio:
+		native := &dto.SeedAudioRequest{}
+		if err = common.UnmarshalBodyReusableNoCopy(c, native); err != nil {
+			return nil, err
+		}
+		if native.Model == "" || len(native.Content) == 0 || lo.FromPtr(native.Stream) {
+			return nil, errors.New(i18n.T(c, i18n.MsgSeedAudioRequest))
+		}
+		request = native
 	case types.RelayFormatOpenAIAudio:
 		request, err = GetAndValidAudioRequest(c, relayMode)
 	case types.RelayFormatOpenAIRealtime:

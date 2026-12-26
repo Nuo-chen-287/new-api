@@ -11,6 +11,7 @@ const (
 	RelayFormatOpenAIAlphaSearch                     = "openai_alpha_search"
 	RelayFormatDeepSeekTools                         = "deepseek_tools"
 	RelayFormatOpenAIAudio                           = "openai_audio"
+	RelayFormatSeedAudio                             = "seed_audio"
 	RelayFormatOpenAIImage                           = "openai_image"
 	RelayFormatOpenAIRealtime                        = "openai_realtime"
 	RelayFormatRerank                                = "rerank"

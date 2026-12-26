@@ -66,6 +66,7 @@ import {
   taskEnumLabel,
   taskPricingConditions,
 } from '@/features/pricing/lib/task-price-display'
+import { taskPriceUnit } from '@/features/pricing/lib/task-units'
 import type {
   BillingUsageFieldSchema,
   BillingUsageSchema,
@@ -221,7 +222,11 @@ function TaskMatrixTable(props: TaskMatrixTableProps) {
                     {taskUsageUnitLabel(
                       definition,
                       i18n.language,
-                      t(getTaskUsagePriceUnitLabelKey(definition.unit))
+                      t(
+                        getTaskUsagePriceUnitLabelKey(
+                          taskPriceUnit(usageSchema, field)
+                        )
+                      )
                     )}
                   </span>
                 </div>

@@ -69,6 +69,7 @@ export type ModelPricingEntry = ModelPricingDescription & {
   model_name: string
   version: string
   configured: PricingValues
+  audio_pricing_conflict?: boolean
   usage_schema?: BillingUsageSchema
 }
 

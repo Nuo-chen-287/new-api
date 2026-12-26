@@ -2,17 +2,22 @@ package relay
 
 import (
 	"errors"
+	"math"
 	"net/http"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/billing_setting"
+	hosttypes "github.com/QuantumNous/new-api/types"
+
 	"github.com/gin-gonic/gin"
 	"github.com/samber/lo"
 )
@@ -94,4 +99,35 @@ func WaiveEmptyStreamFailure(c *gin.Context, info *relaycommon.RelayInfo) *types
 		options = append(options, types.ErrOptionWithSkipRetry())
 	}
 	return types.NewErrorWithStatusCode(errors.New(message), types.ErrorCodeEmptyResponse, http.StatusBadGateway, options...)
+}
+
+// Seed Audio uses the external name's own sales price. The mapped ID selects
+// the protocol only. A retry replaces the quote but keeps the funds session.
+func prepareSeedAudioBilling(c *gin.Context, info *relaycommon.RelayInfo, kind string) *types.NewAPIError {
+	name := info.OriginModelName
+	expr, ok := billing_setting.GetBillingExpr(name)
+	if !ok || billing_setting.GetBillingMode(name) != billing_setting.BillingModeTieredExpr || billing_setting.ValidateSeedAudioPrice(expr) != nil {
+		return types.NewErrorWithStatusCode(errors.New(i18n.T(c, i18n.MsgSeedAudioPrice)), types.ErrorCodeModelPriceError, 400, types.ErrOptionWithSkipRetry())
+	}
+	seconds := billing_setting.SeedAudioMaxSeconds(kind)
+	group := helper.HandleGroupRatio(c, info)
+	snap := &billingexpr.BillingSnapshot{
+		BillingMode: billing_setting.BillingModeTieredExpr, ModelName: name, ExprString: expr, ExprHash: billingexpr.ExprHashString(expr),
+		GroupRatio: group.GroupRatio, QuotaPerUnit: common.QuotaPerUnit, ExprVersion: billingexpr.ExprVersion(expr), TaskUsageBilling: true,
+		UsageFacts: map[string]any{"audio_type": kind, "seconds": float64(seconds)},
+	}
+	result, err := billingexpr.ComputeTieredQuotaWithRequest(snap, billingexpr.TokenParams{}, billingexpr.RequestInput{Usage: snap.UsageFacts})
+	info.QuotaClamp = result.Clamp
+	if err != nil || result.ActualQuotaBeforeGroup < 0 || math.IsNaN(result.ActualQuotaBeforeGroup) || group.GroupRatio < 0 {
+		return types.NewErrorWithStatusCode(errors.New(i18n.T(c, i18n.MsgSeedAudioPrice)), types.ErrorCodeModelPriceError, 400, types.ErrOptionWithSkipRetry())
+	}
+	quota := result.ActualQuotaAfterGroup
+	snap.EstimatedQuotaBeforeGroup, snap.EstimatedQuotaAfterGroup, snap.EstimatedTier = result.ActualQuotaBeforeGroup, quota, result.MatchedTier
+	info.TieredBillingSnapshot = snap
+	info.PriceData = hosttypes.PriceData{GroupRatioInfo: group, Quota: quota, QuotaToPreConsume: quota, FreeModel: quota == 0 && info.Billing == nil}
+	info.ForcePreConsume = true
+	if quota == 0 && info.QuotaClamp == nil {
+		return nil
+	}
+	return service.PreConsumeBilling(c, quota, info)
 }

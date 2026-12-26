@@ -27,6 +27,9 @@ import {
 } from '../lib/billing-expr'
 import {
   evaluateTaskUsageExamples,
+  createDefaultTaskMatrixConfig,
+  taskMatrixToTiers,
+  tryParseTaskMatrixConfig,
   evaluateTaskVisualConfig,
   generateTaskExprFromConfig,
   tryParseTaskVisualConfig,
@@ -400,4 +403,53 @@ describe('task visual pricing preview', () => {
       []
     )
   })
+})
+
+test('Seed Audio keeps minute prices exact across matrix saves and bills fractional seconds', () => {
+  const audio: BillingUsageSchema = {
+    seconds: { type: 'number', unit: 'second', maxSeconds: 2160 },
+    audio_type: {
+      enum: ['generation', 'video_reference', 'dubbing', 'separation'],
+    },
+  }
+  const matrix = createDefaultTaskMatrixConfig(audio)
+  assert.equal(matrix.rows.length, 4)
+  for (const [i, row] of matrix.rows.entries()) {
+    row.unitPrices.seconds = [1, 6, 4, 0.35][i]
+  }
+  const config = { tiers: taskMatrixToTiers(matrix, audio) }
+  const expr = generateTaskExprFromConfig(config, audio)
+  assert.match(expr, /0\.35 \/ 60/)
+  const restored = tryParseTaskMatrixConfig(expr, audio)
+  assert.deepEqual(restored, matrix)
+  assert.equal(
+    generateTaskExprFromConfig(
+      { tiers: taskMatrixToTiers(restored, audio) },
+      audio
+    ),
+    expr
+  )
+  for (const [audio_type, seconds, quota] of [
+    ['generation', 25.08, 250800],
+    ['generation', 0.001, 10],
+    ['video_reference', 90, 5400000],
+    ['dubbing', 60, 2400000],
+    ['separation', 180, 630000],
+  ] as const) {
+    const result = evaluateTaskVisualConfig(
+      config,
+      { audio_type, seconds },
+      audio
+    )
+    assert.ok(result)
+    assert.equal(Math.round(result.total * 600000), quota)
+  }
+  matrix.rows[0].constant = 0.1
+  const extra = evaluateTaskVisualConfig(
+    { tiers: taskMatrixToTiers(matrix, audio) },
+    { audio_type: 'generation', seconds: 90 },
+    audio
+  )
+  assert.ok(extra)
+  assert.equal(Math.round(extra.total * 600000 * 1.5), 1440000)
 })

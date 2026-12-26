@@ -70,6 +70,9 @@ var accessTokenExemptRoutes = []string{
 	"GET /api/subscription/epay/return",
 	"POST /api/subscription/epay/return",
 
+	// Inference uses TokenAuth, independent of dashboard access tokens.
+	"POST /api/v3/contents/generations",
+
 	// API key authentication (TokenAuthReadOnly).
 	"GET /api/usage/token/",
 	"GET /api/log/token",

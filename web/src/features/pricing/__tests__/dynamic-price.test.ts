@@ -284,6 +284,27 @@ describe('expression price summaries', () => {
 })
 
 describe('task dynamic pricing', () => {
+  test('shows the configured Seed Audio minute price on the public price card', () => {
+    const summary = getDynamicPricingSummary(
+      pricingModel({
+        billing_mode: 'tiered_expr',
+        billing_expr: 'tier("standard", u("seconds") * 0.35 / 60)',
+        billing_usage_schema: {
+          audio_type: {
+            enum: ['generation', 'video_reference', 'dubbing', 'separation'],
+          },
+          seconds: { type: 'number', unit: 'second' },
+        },
+      }),
+      { tokenUnit: 'M' }
+    )
+    expect(summary?.primaryEntries[0]).toMatchObject({
+      unit: 'minute',
+      value: 0.35,
+      formatted: '$0.35',
+    })
+  })
+
   test('treats task coefficients as dollars per unit without a token divisor', () => {
     const model = pricingModel({
       billing_mode: 'tiered_expr',

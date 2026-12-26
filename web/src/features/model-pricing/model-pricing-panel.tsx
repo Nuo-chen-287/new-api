@@ -16,13 +16,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ErrorState } from '@/components/error-state'
 import { LoadingState } from '@/components/loading-state'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { DynamicPricingBreakdown } from '@/features/pricing/components/dynamic-pricing-breakdown'
 import { ModelPriceCell } from '@/features/pricing/components/model-price-cell'
@@ -78,14 +79,13 @@ export function ModelPricingPanel(props: {
     return pricingRow(entry.model_name, values)
   }, [entry])
 
-  useEffect(() => {
+  // Keep an in-progress draft pinned to its original version across refetches.
+  if (entry?.model_name !== props.modelName) {
     const loaded = query.data?.entries.find(
       (item) => item.model_name === props.modelName
     )
-    if (loaded && (!entry || entry.model_name !== props.modelName)) {
-      setEntry(loaded)
-    }
-  }, [query.data, entry, props.modelName])
+    if (loaded || entry) setEntry(loaded ?? null)
+  }
 
   const persist = async (reset = false) => {
     if (!entry) return
@@ -159,6 +159,15 @@ export function ModelPricingPanel(props: {
 
   return (
     <div className='flex min-h-0 min-w-0 flex-1 flex-col gap-3'>
+      {entry.audio_pricing_conflict && (
+        <Alert variant='destructive'>
+          <AlertDescription>
+            {t(
+              'This alias maps to both Seed Audio and traditional speech. Use separate aliases for each billing method.'
+            )}
+          </AlertDescription>
+        </Alert>
+      )}
       <ModelPricingEditorPanel
         embedded
         ref={editor}

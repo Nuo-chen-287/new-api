@@ -46,6 +46,7 @@ import {
 } from '@/features/pricing/lib/dynamic-price'
 import { pluginUsageSchema } from '@/features/pricing/lib/plugin-pricing'
 import { taskUsageUnitLabel } from '@/features/pricing/lib/task-price-display'
+import { taskPriceUnit } from '@/features/pricing/lib/task-units'
 import type { BillingUsageSchema } from '@/features/pricing/types'
 import { getUserAvatarFallback, getUserAvatarStyle } from '@/lib/avatar'
 import { formatBillingCurrencyFromUSD } from '@/lib/currency'
@@ -182,7 +183,7 @@ function buildTypeDetailSegments(
   }
   const isTieredExpr = other.billing_mode === 'tiered_expr'
   const tieredSummary = getTieredBillingSummary(other, log.model_name)
-  if (isTieredExpr && other.is_task) {
+  if (isTieredExpr && (other.is_task || other.usage_facts)) {
     const tiers = parseTaskTiersFromExpr(
       decodeBillingExprB64(other.expr_b64),
       usageSchema,
@@ -197,7 +198,9 @@ function buildTypeDetailSegments(
     if (tier) {
       const prices = Object.entries(tier.unitPrices).map(([field, price]) => {
         const definition = usageSchema?.[field]
-        const unitKey = getTaskUsagePriceUnitLabelKey(definition?.unit)
+        const unitKey = getTaskUsagePriceUnitLabelKey(
+          taskPriceUnit(usageSchema, field)
+        )
         const unitLabel = taskUsageUnitLabel(definition, language, t(unitKey))
         return `${field} ${formatTaskUsageUnitPrice(price, { tokenUnit: 'M' })}/${unitLabel}`
       })
@@ -827,7 +830,7 @@ export function useCommonLogsColumns(
 
           const pricingData = usePricingData(
             log.type === 2 &&
-              other?.is_task === true &&
+              (other?.is_task === true || !!other?.usage_facts) &&
               other.billing_mode === 'tiered_expr'
           )
           const usageSchema = pluginUsageSchema(

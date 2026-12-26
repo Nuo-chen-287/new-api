@@ -6772,6 +6772,7 @@
     "This action cannot be undone.": "Hành động này không thể hoàn tác.",
     "This action cannot be undone. This will permanently delete your account and remove all your data from our servers.": "Hành động này không thể hoàn tác. Việc này sẽ xóa vĩnh viễn tài khoản của bạn và loại bỏ tất cả dữ liệu của bạn khỏi máy chủ của chúng tôi.",
     "This action will permanently remove 2FA protection from your account.": "Hành động này sẽ vĩnh viễn gỡ bỏ tính năng bảo vệ",
+    "This alias maps to both Seed Audio and traditional speech. Use separate aliases for each billing method.": "Bí danh này trỏ đến cả Seed Audio và dịch vụ tổng hợp giọng nói truyền thống. Hãy đặt bí danh riêng cho từng cách tính phí.",
     "This announcement will be removed from the list.": "Thông báo này sẽ bị xóa khỏi danh sách.",
     "This API is deprecated": "API này đã ngừng sử dụng",
     "This API key has no quota limit. Requests still require available wallet or subscription quota.": "Khóa API này không có hạn mức. Yêu cầu vẫn cần số dư ví hoặc hạn mức gói đăng ký khả dụng.",

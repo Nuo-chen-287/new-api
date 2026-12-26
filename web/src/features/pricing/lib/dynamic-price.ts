@@ -49,6 +49,7 @@ import {
   tryParseTaskVisualConfig,
 } from './task-expr'
 import { getTaskPricingDisplayTiers } from './task-matrix-display'
+import { taskPriceUnit } from './task-units'
 
 export type DynamicPriceOptions = {
   modelName?: string
@@ -77,7 +78,7 @@ export type DynamicPriceEntry = {
   formattedRange?: string
   minValue?: number
   maxValue?: number
-  unit: 'token' | BillingUsageUnit | 'request' | 'image'
+  unit: 'minute' | 'token' | BillingUsageUnit | 'request' | 'image'
   unitLabel?: string | Record<string, string>
   variable?: BillingVar
   description?: string | Record<string, string>
@@ -118,8 +119,9 @@ export function getTaskUsageQuantityUnitLabelKey(
 }
 
 export function getTaskUsagePriceUnitLabelKey(
-  unit: BillingUsageUnit | undefined
+  unit: BillingUsageUnit | 'minute' | undefined
 ): string {
+  if (unit === 'minute') return 'Minute'
   if (unit === 'second') return 'second'
   if (unit === 'token') return '1M token'
   if (unit === 'credit') return 'credit'
@@ -129,6 +131,7 @@ export function getTaskUsagePriceUnitLabelKey(
 export function getDynamicPriceUnitLabelKey(
   entry: DynamicPriceEntry
 ): string | null {
+  if (entry.unit === 'minute') return 'Minute'
   if (entry.unit === 'second') return 's'
   if (entry.unit === 'count') return 'unit'
   if (entry.unit === 'credit') return 'credit'
@@ -183,9 +186,11 @@ export function isUnconfiguredTaskUsageModel(model: PricingModel): boolean {
 
 export function getTaskPricingUnit(
   model: PricingModel
-): BillingUsageUnit | null {
+): BillingUsageUnit | 'minute' | null {
   const primaryField = getTaskNumberFields(model.billing_usage_schema)[0]
-  return primaryField?.[1].unit ?? null
+  return primaryField
+    ? (taskPriceUnit(model.billing_usage_schema, primaryField[0]) ?? null)
+    : null
 }
 
 export function getDynamicDisplayGroupRatio(
@@ -325,7 +330,7 @@ export function getDynamicPriceEntries(
           labelKind: 'schema',
           value,
           formatted: formatTaskUsageUnitPrice(value, options),
-          unit: definition.unit,
+          unit: taskPriceUnit(options.usageSchema, field) ?? definition.unit,
           unitLabel: definition.unitLabel,
           description: definition.description,
         } satisfies DynamicPriceEntry,

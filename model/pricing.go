@@ -254,6 +254,7 @@ func updatePricing() {
 
 	modelGroupsMap := make(map[string]*types.Set[string])
 	pluginGeneration := jsplugin.DefaultRegistry.Generation()
+	aliases := loadFreshTaskAliasView(pluginGeneration)
 	// Models an ordinary channel serves: neither a task plugin channel nor a
 	// legacy channel type that one of the model's plugins claims.
 	ordinaryChannelModels := make(map[string]bool)
@@ -428,7 +429,18 @@ func updatePricing() {
 				usageModel = target.Declared
 			}
 		}
-		if ok && plugin != nil {
+		if mapping := aliases.seedAudioMapping(model); mapping.seed {
+			// An unpriced alias must not advertise a token rate or an inherited price.
+			pricing.ModelRatio, pricing.CompletionRatio, pricing.ModelPrice, pricing.QuotaType = 0, 0, 0, 0
+			pricing.BillingMode = billing_setting.BillingModeTieredExpr
+			pricing.BillingUsageSchema = billing_setting.SeedAudioSchema()
+			for _, kind := range pricing.BillingUsageSchema["audio_type"].Enum {
+				pricing.BillingUsageExamples = append(pricing.BillingUsageExamples, jsplugin.UsageExample{Label: kind, Facts: map[string]any{"audio_type": kind, "seconds": 60.0}})
+			}
+			if mapping.other || billing_setting.ValidateSeedAudioPrice(pricing.BillingExpr) != nil {
+				pricing.BillingExpr = ""
+			}
+		} else if ok && plugin != nil {
 			usageSchema, usageExamples := plugin.Meta.UsageForModel(usageModel)
 			pricing.BillingUsageSchema = jsplugin.CloneUsageSchema(usageSchema)
 			pricing.BillingUsageExamples = jsplugin.CloneUsageExamples(usageExamples)

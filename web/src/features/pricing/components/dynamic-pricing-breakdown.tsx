@@ -22,6 +22,7 @@ import { useTranslation } from 'react-i18next'
 
 import { StaticDataTable } from '@/components/data-table'
 import { Badge } from '@/components/ui/badge'
+import { taskPriceUnit } from '@/features/pricing/lib/task-units'
 import { cn } from '@/lib/utils'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
@@ -110,7 +111,7 @@ type BreakdownPriceField = {
   id: string
   label: string
   labelKind: DynamicPriceLabelKind
-  unit: BillingUsageUnit | 'request' | 'token' | 'image'
+  unit: BillingUsageUnit | 'minute' | 'request' | 'token' | 'image'
   unitLabel?: string | Record<string, string>
   showTokenUnit?: boolean
   showZero?: boolean
@@ -215,6 +216,7 @@ function formatBreakdownPrice(
     field.unit === 'image'
       ? formatTaskUsageUnitPrice(value, { tokenUnit: 'M', ...taskPriceOptions })
       : `${symbol}${(value * rate).toFixed(4)}`
+  if (field.unit === 'minute') return `${amount}/${t('Minute')}`
   if (field.unit === 'second') return `${amount}/${t('s')}`
   if (field.unit === 'count') {
     return `${amount}/${taskUsageUnitLabel(field, language, t('unit'))}`
@@ -394,7 +396,9 @@ export function DynamicPricingBreakdown({
           id: field,
           label: taskPriceLabel(definition.description, field, i18n.language),
           labelKind: 'schema' as const,
-          unit: definition.unit as BillingUsageUnit,
+          unit:
+            taskPriceUnit(usageSchema, field) ??
+            (definition.unit as BillingUsageUnit),
           unitLabel: definition.unitLabel,
           value: (tier: BreakdownTier) =>
             isTaskBreakdownTier(tier) ? Number(tier.unitPrices[field] || 0) : 0,

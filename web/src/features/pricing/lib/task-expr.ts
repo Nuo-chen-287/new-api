@@ -26,8 +26,7 @@ import {
   splitBillingExprAndRequestRules,
 } from './billing-expr'
 import { evaluateBillingExpression } from './billing-expression/runtime'
-
-export const TASK_TOKEN_PRICE_SCALE = 1_000_000
+import { taskPriceScale } from './task-units'
 
 export type TaskVisualCondition = {
   field: string
@@ -260,10 +259,7 @@ export function evaluateTaskVisualConfig(
 
     const quantity = Number(sample[field])
     if (!Number.isFinite(quantity) || quantity < 0) return null
-    const amount =
-      schema?.[field]?.unit === 'token'
-        ? (quantity * unitPrice) / TASK_TOKEN_PRICE_SCALE
-        : quantity * unitPrice
+    const amount = (quantity * unitPrice) / taskPriceScale(schema, field)
     if (!Number.isFinite(amount)) return null
     parts.push({ kind: 'usage', field, amount, quantity, unitPrice })
   }
@@ -275,7 +271,8 @@ export function evaluateTaskVisualConfig(
   for (const part of parts) {
     if (part.kind !== 'usage' || !part.field) continue
     normalizedUsage[part.field] = part.quantity ?? 0
-    const scale = schema?.[part.field]?.unit === 'token' ? ' / 1000000' : ''
+    const divisor = taskPriceScale(schema, part.field)
+    const scale = divisor === 1 ? '' : ` / ${divisor}`
     terms.push(`u(${JSON.stringify(part.field)}) * ${part.unitPrice}${scale}`)
   }
   const result = evaluateBillingExpression(
@@ -342,28 +339,24 @@ export function normalizeTaskVisualConfig(
 
 function generateTaskTierBody(
   tier: TaskVisualTier,
-  numberFields: [string, BillingUsageFieldSchema][]
+  schema: BillingUsageSchema
 ): string {
   const parts: string[] = []
   if (tier.constant > 0) parts.push(String(tier.constant))
-  for (const [field, definition] of numberFields) {
+  for (const [field] of getTaskNumberFields(schema)) {
     const price = tier.unitPrices[field] ?? 0
-    if (definition.unit === 'token') {
-      parts.push(
-        `u(${JSON.stringify(field)}) * ${price} / ${TASK_TOKEN_PRICE_SCALE}`
-      )
-      continue
-    }
-    parts.push(`u(${JSON.stringify(field)}) * ${price}`)
+    const divisor = taskPriceScale(schema, field)
+    const scale = divisor === 1 ? '' : ` / ${divisor}`
+    parts.push(`u(${JSON.stringify(field)}) * ${price}${scale}`)
   }
   return parts.join(' + ')
 }
 
 function generateTaskTierCall(
   tier: TaskVisualTier,
-  numberFields: [string, BillingUsageFieldSchema][]
+  schema: BillingUsageSchema
 ): string {
-  return `tier(${JSON.stringify(tier.label)}, ${generateTaskTierBody(tier, numberFields)})`
+  return `tier(${JSON.stringify(tier.label)}, ${generateTaskTierBody(tier, schema)})`
 }
 
 function generateTaskCondition(conditions: TaskVisualCondition[]): string {
@@ -383,13 +376,13 @@ export function generateTaskExprFromConfig(
   if (numberFields.length === 0) return ''
   const normalized = normalizeTaskVisualConfig(config, schema)
   if (normalized.tiers.length === 1) {
-    return generateTaskTierCall(normalized.tiers[0], numberFields)
+    return generateTaskTierCall(normalized.tiers[0], schema)
   }
 
   const parts: string[] = []
   for (let index = 0; index < normalized.tiers.length; index += 1) {
     const tier = normalized.tiers[index]
-    const call = generateTaskTierCall(tier, numberFields)
+    const call = generateTaskTierCall(tier, schema)
     if (index === normalized.tiers.length - 1) {
       parts.push(call)
       continue

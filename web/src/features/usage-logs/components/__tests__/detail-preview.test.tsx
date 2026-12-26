@@ -17,16 +17,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import {
-  flexRender,
-  getCoreRowModel,
-  useReactTable,
-} from '@tanstack/react-table'
+import { flexRender } from '@tanstack/react-table'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { afterAll, afterEach, beforeEach, expect, test, vi } from 'vitest'
 
+import { useDataTable } from '@/components/data-table'
 import en from '@/i18n/locales/en.json'
 import zh from '@/i18n/locales/zh.json'
 import {
@@ -79,10 +76,9 @@ function DetailPreview(props: {
   isAdmin: boolean
   type?: number
 }) {
-  const table = useReactTable({
+  const { table } = useDataTable({
     data: [makeLog(props.other, props.type)],
     columns: useCommonLogsColumns(props.isAdmin, false),
-    getCoreRowModel: getCoreRowModel(),
   })
   const cell = table
     .getRowModel()
@@ -406,6 +402,30 @@ test.each([
     expect(preview.textContent).toBe(expected)
   }
 )
+
+test('synchronous Seed Audio logs show the frozen minute price', () => {
+  client.setQueryData(['pricing'], {
+    data: [
+      {
+        model_name: 'wan2.5-i2v-preview',
+        billing_usage_schema: {
+          audio_type: {
+            enum: ['generation', 'video_reference', 'dubbing', 'separation'],
+          },
+          seconds: { type: 'number', unit: 'second' },
+        },
+      },
+    ],
+    vendors: [],
+  })
+  const preview = renderPreview({
+    billing_mode: 'tiered_expr',
+    expr_b64: btoa('tier("split", u("seconds") * 0.35 / 60)'),
+    matched_tier: 'split',
+    usage_facts: { audio_type: 'separation', seconds: 180 },
+  })
+  expect(preview).toHaveTextContent('split · seconds $0.35/Minute')
+})
 
 test('task log prices use localized unit labels from pricing metadata', async () => {
   client.setQueryData(['pricing'], {

@@ -68,6 +68,10 @@ func SetRelayRouter(router *gin.Engine) {
 	{
 		playgroundRouter.POST("/chat/completions", controller.Playground)
 	}
+	router.POST("/api/v3/contents/generations", middleware.RouteTag("relay"),
+		middleware.SystemPerformanceCheck(), middleware.TokenAuth(), middleware.ModelRequestRateLimit(),
+		middleware.Distribute(), func(c *gin.Context) { controller.Relay(c, types.RelayFormatSeedAudio) })
+
 	relayV1Router := router.Group("/v1")
 	relayV1Router.Use(middleware.RouteTag("relay"))
 	relayV1Router.Use(middleware.SystemPerformanceCheck())

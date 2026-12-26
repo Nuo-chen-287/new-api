@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { BillingUsageSchema } from '../../types'
+import { taskPriceScale } from '../task-units'
 import { compileBillingExpression } from './parser'
 import { evaluateBillingCondition } from './runtime'
 import {
@@ -389,11 +390,15 @@ function taskTier(
       constant = literal
       continue
     }
-    const scaled = term.kind === 'binary' && term.operator === '/'
-    if (scaled && term.kind === 'binary') {
-      if (term.right.kind !== 'literal' || term.right.value !== 1000000) {
+    let divisor = 1
+    if (term.kind === 'binary' && term.operator === '/') {
+      if (
+        term.right.kind !== 'literal' ||
+        (term.right.value !== 1000000 && term.right.value !== 60)
+      ) {
         return null
       }
+      divisor = term.right.value
       term = term.left
     }
     if (
@@ -418,8 +423,10 @@ function taskTier(
     ) {
       return null
     }
-    if ((definition.unit === 'token') !== scaled) return null
-    unitPrices[field] = nonnegativePriceLiteral(term.right) ?? 0
+    const scale = taskPriceScale(schema, field)
+    if (scale !== divisor && !(scale === 60 && divisor === 1)) return null
+    unitPrices[field] =
+      (nonnegativePriceLiteral(term.right) ?? 0) * (scale / divisor)
   }
   if (Object.keys(unitPrices).length === 0) return null
   return { label: node.args[0].value, conditions, constant, unitPrices }

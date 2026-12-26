@@ -149,3 +149,80 @@ it.each([200, 400])(
     expect(requests[0]).toContain('p * 3')
   }
 )
+
+it('reopens the saved Seed Audio minute price without changing it', async () => {
+  useAuthStore
+    .getState()
+    .auth.setUser({ id: 1, username: 'administrator', role: 100 })
+  usePricingPreferencesStore.setState({ currency: 'USD' })
+  const snapshot: ModelPricingConfig = {
+    entries: [
+      {
+        model_name: 'voice-pro',
+        version: 'v1',
+        configured: { ModelRatio: 2 },
+        effective: { 'billing_setting.billing_mode': 'tiered_expr' },
+        usage_schema: {
+          audio_type: {
+            enum: ['generation', 'video_reference', 'dubbing', 'separation'],
+          },
+          seconds: {
+            type: 'number',
+            unit: 'second',
+            maxSeconds: 2160,
+            description: { en: 'Audio generation unit price' },
+          },
+        },
+      },
+    ],
+    options: pricingOptions({}),
+    empty_version: 'empty',
+  }
+  const saved: string[] = []
+  api.defaults.adapter = async (config) => {
+    if (config.method === 'patch') {
+      const [change] = JSON.parse(config.data).changes
+      saved.push(change.pricing['billing_setting.billing_expr'])
+      snapshot.entries[0] = {
+        ...snapshot.entries[0],
+        version: 'v2',
+        configured: change.pricing,
+        effective: change.pricing,
+      }
+    }
+    const responses: Record<string, unknown> = {
+      '/api/option/model_pricing': snapshot,
+      '/api/pricing': [],
+      '/api/status': {},
+    }
+    const data = responses[config.url ?? '']
+    return {
+      config,
+      headers: {},
+      status: 200,
+      statusText: 'OK',
+      data: { success: true, data },
+    }
+  }
+  const open = () => {
+    client = createAppQueryClient()
+    return render(
+      <QueryClientProvider client={client}>
+        <ModelPricingPanel modelName='voice-pro' />
+      </QueryClientProvider>
+    )
+  }
+  const user = userEvent.setup()
+  const panel = open()
+  const field = { name: /Audio generation unit price: audio_type: separation/i }
+  const input = await screen.findByRole('textbox', field)
+  await user.clear(input)
+  await user.type(input, '0.35')
+  await user.click(screen.getByRole('button', { name: 'Save model prices' }))
+  await waitFor(() => expect(saved).toHaveLength(1))
+  expect(saved[0]).toContain('0.35 / 60')
+  panel.unmount()
+  client?.clear()
+  open()
+  expect(await screen.findByRole('textbox', field)).toHaveValue('0.35')
+})

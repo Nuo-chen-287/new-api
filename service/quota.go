@@ -584,3 +584,41 @@ func quotaNotifyContent(lang string, notifyType string, prompt string, remaining
 		return i18n.Translate(lang, i18n.MsgNotifyQuotaLowEmail, map[string]any{"Prompt": prompt, "Quota": remaining, "Link": topUpLink}), []any{prompt, remaining, topUpLink, topUpLink}
 	}
 }
+
+// PostSeedAudioConsumeQuota settles the aggregate original duration once.
+// The output may already have reached the client, so never retry generation.
+func PostSeedAudioConsumeQuota(ctx *gin.Context, info *relaycommon.RelayInfo, durationMS int64, deliveryFailed bool) {
+	snap := info.TieredBillingSnapshot
+	result, facts, err := EvaluateTaskCompletionUsage(snap, map[string]any{"seconds": float64(durationMS) / 1000})
+	noteQuotaClamp(info, result.Clamp)
+	quota := result.ActualQuotaAfterGroup
+	if err != nil {
+		logger.LogError(ctx, common.LogText("Seed Audio duration settlement failed: %v", err))
+		quota = 0
+	}
+	quota, admin := settleUsageQuota(ctx, info, nil, quota, true)
+	MarkRequestPolicySuccess(ctx, nil)
+	other := model.NewLogOther()
+	AppendRelayLogAdminInfo(ctx, info, other)
+	appendBillingInfo(info, other)
+	appendRequestPath(ctx, info, other)
+	other.SetPublic("estimated_seconds", snap.UsageFacts["seconds"])
+	other.SetPublic("duration_ms", durationMS)
+	other.SetPublic("usage_facts", facts)
+	other.SetPublic("group_ratio", snap.GroupRatio)
+	other.SetPublic("quota_per_unit", snap.QuotaPerUnit)
+	result.BillingUnit = ""
+	InjectTieredBillingInfo(other, info, &result)
+	other.MergeAdmin(admin)
+	if deliveryFailed {
+		other.SetAdmin("delivery_failed", true)
+	}
+	if err != nil {
+		other.SetAdmin("pricing_error", true)
+	}
+	attachQuotaSaturation(ctx, info, other)
+	model.RecordConsumeLog(ctx, info.UserId, model.RecordConsumeLogParams{
+		ChannelId: info.ChannelId, ModelName: info.OriginModelName, TokenName: ctx.GetString("token_name"), TokenId: info.TokenId,
+		Quota: quota, UseTimeSeconds: int(time.Now().Unix() - info.StartTime.Unix()), Group: info.UsingGroup, Other: other,
+	})
+}

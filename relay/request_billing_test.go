@@ -1,11 +1,13 @@
 package relay
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -15,6 +17,9 @@ import (
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/config"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
+
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -87,4 +92,68 @@ func TestWaiveEmptyStreamFailure(t *testing.T) {
 		require.NotNil(t, apiErr)
 		assert.True(t, types.IsSkipRetryError(apiErr))
 	})
+}
+
+func TestSeedAudioReservation(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	db := setupRelayChannelDB(t)
+	require.NoError(t, db.AutoMigrate(&model.User{}, &model.Token{}))
+	saved := map[string]string{}
+	require.NoError(t, config.GlobalConfig.SaveToDB(func(k, v string) error { saved[k] = v; return nil }))
+	unit, redis, batch, ratios := common.QuotaPerUnit, common.RedisEnabled, common.BatchUpdateEnabled, ratio_setting.GroupRatio2JSONString()
+	common.QuotaPerUnit, common.RedisEnabled, common.BatchUpdateEnabled = 100, false, false
+	t.Cleanup(func() {
+		common.QuotaPerUnit, common.RedisEnabled, common.BatchUpdateEnabled = unit, redis, batch
+		require.NoError(t, config.GlobalConfig.LoadFromDB(saved))
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(ratios))
+	})
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"billing_setting.billing_mode": `{"voice-pro":"tiered_expr"}`, "billing_setting.billing_expr": `{"voice-pro":"tier(\"base\", u(\"seconds\") * 1 / 60)"}`}))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"free":0,"a":1,"b":1.3333333333333333,"c":0.8333333333333334}`))
+	for _, tc := range []struct {
+		name    string
+		budget  int
+		success bool
+	}{{"settled", 1000, true}, {"refunded", 1000, false}, {"insufficient top-up", 700, false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			user := model.User{Username: tc.name, AffCode: tc.name[:3], Quota: tc.budget}
+			require.NoError(t, db.Create(&user).Error)
+			token := model.Token{Key: tc.name, UserId: user.Id, RemainQuota: tc.budget}
+			require.NoError(t, db.Create(&token).Error)
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest("POST", "/v1/audio/speech", nil)
+			info := &relaycommon.RelayInfo{OriginModelName: "voice-pro", UserId: user.Id, TokenId: token.Id, TokenKey: token.Key, UserGroup: "default"}
+			info.UserSetting.BillingPreference = "wallet_only"
+			info.UserSetting.QuotaWarningEnabled = common.GetPointer(false)
+			check := func(reserved int) {
+				require.NoError(t, db.First(&user, user.Id).Error)
+				require.NoError(t, db.First(&token, token.Id).Error)
+				assert.Equal(t, tc.budget-reserved, user.Quota)
+				assert.Equal(t, tc.budget-reserved, token.RemainQuota)
+			}
+			for i, group := range []string{"free", "a", "a", "b", "c"} {
+				info.UsingGroup = group
+				apiErr := prepareSeedAudioBilling(c, info, "generation")
+				if tc.budget < 800 && group == "b" {
+					require.NotNil(t, apiErr)
+					check(600)
+					break
+				}
+				require.Nil(t, apiErr)
+				check([]int{0, 600, 600, 800, 800}[i])
+			}
+			if tc.success {
+				require.NoError(t, service.SettleBilling(c, info, 300))
+				require.NoError(t, service.SettleBilling(c, info, 300))
+			}
+			info.Billing.Refund(c)
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			require.NoError(t, service.WaitBillingRefunds(ctx))
+			if tc.success {
+				check(300)
+			} else {
+				check(0)
+			}
+		})
+	}
 }

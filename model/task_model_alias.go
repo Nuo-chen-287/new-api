@@ -7,7 +7,9 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
+	"github.com/QuantumNous/new-api/setting/billing_setting"
 )
 
 // TaskAliasTarget is one mapping-derived alias after cross-channel aggregation.
@@ -19,7 +21,18 @@ type TaskAliasTarget struct {
 	PluginKey string
 }
 
+type audioMapping struct{ seed, other bool }
+
+func (v *taskAliasView) seedAudioMapping(name string) audioMapping {
+	m := v.audio[name]
+	if name == billing_setting.SeedAudioModel {
+		m.seed = true
+	}
+	return m
+}
+
 type taskAliasView struct {
+	audio      map[string]audioMapping
 	generation uint64
 	expiresAt  time.Time
 	byFold     map[string]TaskAliasTarget
@@ -108,6 +121,7 @@ func buildTaskAliasView(generation *jsplugin.RoutingGeneration) *taskAliasView {
 		generation: genNum,
 		expiresAt:  time.Now().Add(taskAliasViewTTL),
 		byFold:     make(map[string]TaskAliasTarget),
+		audio:      make(map[string]audioMapping),
 	}
 	if DB == nil {
 		return view
@@ -126,29 +140,31 @@ func buildTaskAliasView(generation *jsplugin.RoutingGeneration) *taskAliasView {
 	for i := range channels {
 		channel := &channels[i]
 		mappingJSON := channel.GetModelMapping()
-		if mappingJSON == "" || mappingJSON == "{}" {
-			continue
-		}
-		modelMap := make(map[string]string)
-		if err := common.UnmarshalJsonStr(mappingJSON, &modelMap); err != nil {
-			common.SysError(common.LogText("task alias view: channel %d model_mapping: %s", channel.Id, err.Error()))
-			continue
-		}
-		inModels := make(map[string]struct{})
-		for _, modelName := range channel.GetModels() {
-			inModels[modelName] = struct{}{}
-		}
-		for alias, mapped := range modelMap {
-			if mapped == "" {
+		var modelMap map[string]string
+		if mappingJSON != "" && mappingJSON != "{}" {
+			if err := common.UnmarshalJsonStr(mappingJSON, &modelMap); err != nil {
+				common.SysError(common.LogText("task alias view: channel %d model_mapping: %s", channel.Id, err.Error()))
 				continue
 			}
-			if _, exposed := inModels[alias]; !exposed {
+		}
+		for _, alias := range channel.GetModels() {
+			m := view.audio[alias]
+			tail, cyclic := alias, false
+			if modelMap[alias] != "" {
+				tail, cyclic = followChannelModelMapping(modelMap, alias)
+			}
+			if !cyclic && channel.Type == constant.ChannelTypeVolcEngine && tail == billing_setting.SeedAudioModel {
+				m.seed = true
+			} else {
+				m.other = true
+			}
+			view.audio[alias] = m
+			if modelMap[alias] == "" {
 				continue
 			}
 			if _, declared := generation.CanonicalModel(alias); declared {
 				continue
 			}
-			tail, cyclic := followChannelModelMapping(modelMap, alias)
 			if cyclic {
 				common.SysError(common.LogText("task alias mapping cycle dropped: channel=%d key=%q", channel.Id, alias))
 				continue

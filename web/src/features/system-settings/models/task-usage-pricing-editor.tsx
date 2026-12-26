@@ -69,6 +69,7 @@ import {
   taskEnumLabel,
   taskPricingConditions,
 } from '@/features/pricing/lib/task-price-display'
+import { taskPriceUnit } from '@/features/pricing/lib/task-units'
 import type {
   BillingUsageExample,
   BillingUsageSchema,
@@ -116,7 +117,8 @@ function TaskBillingPreview(props: TaskBillingPreviewProps) {
 
     const definition = props.usageSchema[part.field ?? '']
     const quantityUnitKey = getTaskUsageQuantityUnitLabelKey(definition?.unit)
-    const priceUnitKey = getTaskUsagePriceUnitLabelKey(definition?.unit)
+    const unit = taskPriceUnit(props.usageSchema, part.field ?? '')
+    const priceUnitKey = getTaskUsagePriceUnitLabelKey(unit)
     const quantityUnitLabel = taskUsageUnitLabel(
       definition,
       i18n.language,
@@ -131,7 +133,7 @@ function TaskBillingPreview(props: TaskBillingPreviewProps) {
       definition?.unit === 'second'
         ? `${formatPricingNumber(part.quantity)}${quantityUnitLabel}`
         : `${formatPricingNumber(part.quantity)} ${quantityUnitLabel}`
-    return `${taskPriceLabel(definition?.description, part.field ?? '', i18n.language)}: ${quantityLabel} × ${formatPricingAmount(part.unitPrice ?? 0, props.currency)}/${priceUnitLabel}`
+    return `${taskPriceLabel(definition?.description, part.field ?? '', i18n.language)}: ${quantityLabel}${unit === 'minute' ? ' ÷ 60' : ''} × ${formatPricingAmount(part.unitPrice ?? 0, props.currency)}/${priceUnitLabel}`
   })
   const formulaLeft =
     formulaParts.length > 0
@@ -228,7 +230,11 @@ function TaskBillingPreview(props: TaskBillingPreviewProps) {
                     ),
                   })}
                   min={0}
-                  step={1}
+                  step={
+                    taskPriceUnit(props.usageSchema, field) === 'minute'
+                      ? 0.001
+                      : 1
+                  }
                   value={props.sample[field] ?? 0}
                   onChange={(event) => {
                     const value = Number(event.target.value)

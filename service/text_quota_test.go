@@ -2174,3 +2174,59 @@ func TestPostTextConsumeQuotaLogsMissingUsageAsStructuredContent(t *testing.T) {
 		map[string]any{"key": "Upstream returned no usage, so nothing was charged (possibly an upstream timeout)"},
 	}, other["content_parts"])
 }
+
+func TestSeedAudioSettlementAudit(t *testing.T) {
+	const id = 976
+	const expr = `tier("generation", u("seconds") * 1 / 60)`
+	for _, tc := range []struct {
+		name    string
+		unknown bool
+		charged int
+	}{{"rollback", false, 600}, {"lost acknowledgement", true, 300}} {
+		t.Run(tc.name, func(t *testing.T) {
+			setupTokenSettlementDB(t)
+			seedUser(t, id, 10000)
+			seedChannel(t, id)
+			seedToken(t, id, id, "seed-settlement", 10000)
+			ctx := newBillingTestContext(t)
+			info := &relaycommon.RelayInfo{
+				UserId: id, TokenId: id, TokenKey: "seed-settlement", ChannelMeta: &relaycommon.ChannelMeta{ChannelId: id},
+				UsingGroup: "default", UserGroup: "default", OriginModelName: "voice-pro", StartTime: time.Now(),
+				SeedAudio: true, ForcePreConsume: true, RelayMode: relayconstant.RelayModeSeedAudio,
+				TieredBillingSnapshot: &billingexpr.BillingSnapshot{
+					BillingMode: "tiered_expr", TaskUsageBilling: true, ExprString: expr, ExprHash: billingexpr.ExprHashString(expr),
+					UsageFacts: map[string]any{"audio_type": "generation", "seconds": 360.0}, QuotaPerUnit: 100, GroupRatio: 1,
+				},
+			}
+			info.UserSetting.BillingPreference = "wallet_only"
+			info.UserSetting.QuotaWarningEnabled = common.GetPointer(false)
+			require.Nil(t, PreConsumeBilling(ctx, 600, info))
+			if tc.unknown {
+				first := true
+				hookSettlementCommit(t, nil, func() error {
+					if first {
+						first = false
+						return loseSettlementAcknowledgement()
+					}
+					return nil
+				})
+			} else {
+				failSettlementTokenWrites(t, false)
+			}
+			PostSeedAudioConsumeQuota(ctx, info, 180000, false)
+			assert.False(t, info.Billing.NeedsRefund())
+			info.Billing.Refund(ctx)
+			assert.Equal(t, 10000-tc.charged, getUserQuota(t, id))
+			assert.Equal(t, tc.charged, getTokenUsedQuota(t, id))
+			assert.EqualValues(t, tc.charged, getChannelUsedQuota(t, id))
+			log := getLastLog(t)
+			require.NotNil(t, log)
+			assert.Equal(t, tc.charged, log.Quota)
+			var other map[string]any
+			require.NoError(t, common.UnmarshalJsonStr(log.Other, &other))
+			admin, ok := other["admin_info"].(map[string]any)
+			require.True(t, ok)
+			assert.Equal(t, map[string]any{"expected_quota": 300.0, "pre_consumed_quota": 600.0, "commit_unknown": tc.unknown}, admin["settlement_failure"])
+		})
+	}
+}
